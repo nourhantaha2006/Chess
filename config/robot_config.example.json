@@ -1,0 +1,50 @@
+{
+  "_README": "Copy to robot_config.json and fill in MEASURED values. null = not known yet. Nothing here is a measurement except square_size_mm.",
+  "board": {
+    "square_size_mm": 33.0,
+    "pose": {
+      "_note": "Robot-frame position of the board's a1 corner and board rotation, to be measured.",
+      "origin_x_mm": null,
+      "origin_y_mm": null,
+      "rotation_deg": null
+    }
+  },
+  "arm": {
+    "_note": "Assumed model: yaw + shoulder + elbow. Confirm against the assembled arm (docs/KINEMATICS.md).",
+    "link1_mm": null,
+    "link2_mm": null,
+    "shoulder_height_mm": null,
+    "joint_min_deg": null,
+    "joint_max_deg": null
+  },
+  "motion": {
+    "safe_height_mm": null,
+    "grip_height_mm": {},
+    "discard_xy_mm": null,
+    "promotion_supply_xy_mm": {},
+    "speed_steps_per_s": null,
+    "max_segment_mm": 5.0
+  },
+  "steppers": {
+    "axes": [
+      {"steps_per_rev": null, "microstepping": null, "gear_ratio": null, "direction": null, "home_angle_deg": null},
+      {"steps_per_rev": null, "microstepping": null, "gear_ratio": null, "direction": null, "home_angle_deg": null},
+      {"steps_per_rev": null, "microstepping": null, "gear_ratio": null, "direction": null, "home_angle_deg": null}
+    ]
+  },
+  "gripper": {
+    "travel_steps": null,
+    "steps_per_s": null,
+    "initial_state": null
+  },
+  "network": {"host": null, "port": null, "timeout_s": 10.0},
+  "pins": {
+    "_note": "UNVERIFIED draft from the team's ChatGPT project (2026-11-28). Not checked against the wiring.",
+    "verified": false,
+    "step": [25, 26, 27],
+    "dir": [16, 17, 18],
+    "enable": 19,
+    "limit_switch": [34, 35, 36],
+    "gripper_uln2003": [32, 33, 21, 22]
+  }
+}
