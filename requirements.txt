@@ -1,0 +1,2 @@
+python-chess>=1.10
+# vision (empty for now) will add opencv-python and numpy later
