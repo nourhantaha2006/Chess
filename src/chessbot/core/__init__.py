@@ -23,6 +23,7 @@ from .errors import (  # noqa: F401
     DeviceError,
     NotHomed,
     PlanError,
+    TableInvalid,
     Unreachable,
     VerificationFailed,
 )
