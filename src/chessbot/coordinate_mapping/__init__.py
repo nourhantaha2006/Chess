@@ -12,6 +12,7 @@ from .board import (  # noqa: F401
     square_center_robot_mm,
     square_to_indices,
 )
+from .measured_table import MeasuredTable, TableEntry  # noqa: F401
 from .table import (  # noqa: F401
     SquareTarget,
     adjacent_pairs,
