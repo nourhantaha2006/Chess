@@ -1,51 +1,76 @@
 # Project status
 
-Last updated: 2026-12-04 (repository initialization).
+Last updated: 2026-12-09.
 
 ## Current phase
 
-Phase 0 - repository initialized. Structure and documentation only.
-No implementation exists in any module.
+Phase 4 on the motion side: arm and gripper control. The software is built and
+tested against a **simulated device**. Nothing is verified on hardware, no motor
+has been driven by this code, and every physical value is still blank in the
+config until it is measured.
 
 ## What exists
 
-- Python package skeleton under `src/chessbot/` (12 modules, docstrings only).
-- Documentation templates in `docs/`.
-- Hardware reference notes under `hardware/`.
-- One real structural test (`tests/test_package_structure.py`).
+- `core/` - config with every unmeasured value `null`, plus `missing()`,
+  `missing_values()`, `require()` and `validate()`.
+- `coordinate_mapping/` - square <-> board frame <-> robot frame, and the
+  64-square table built from square size + board pose (`table.py`).
+- `kinematics/` - forward and inverse kinematics for the assumed yaw + shoulder
+  + elbow model, with joint limits.
+- `motion_planning/` - pick-and-place waypoints, capture discard, promotion.
+- `robot_control/` - joint angles -> steps -> device, homing, straight-line
+  Cartesian moves cut into segments, single-joint moves.
+- `gripper/` - open/close over the same link.
+- `communication/` - text line protocol, TCP transport, and a simulated device
+  that speaks the same protocol.
+- `integration/` - the commands (`check-config`, `squares`, `home`, `goto`,
+  `xyz`, `joint`, `pick-place`, `simulate`) and the end-to-end orchestrator.
+- `chess_engine/` - move -> physical piece actions, replayed against
+  python-chess; random engine; UCI wrapper (untested, no engine binary here).
+- `firmware/esp32/` - draft firmware, parser host-tested only.
 
 ## What does NOT exist
 
-- No computer vision, no chess engine in this workspace (a historical engine
-  implementation exists elsewhere; its source was not provided).
-- No kinematics, motion planning, robot control or gripper code.
-- No ESP32 firmware.
-- No calibration data.
-- BOM spreadsheet never provided.
+- Computer vision: `vision/` is empty on purpose (a different sub-team's lane).
+- Any verified hardware behaviour: ESP32 Wi-Fi, stepper drivers, limit
+  switches, gripper.
+- Calibration data (`calibration/` is empty).
+- Chassis / mobile base (`mobile_base/` is a reserved empty module).
 
 ## Hardware state
 
-- Arm and gripper physically assembled (project brief); printing of parts
-  was planned 2026-11-23, outcome not recorded here.
+- Arm and gripper physically assembled (project brief); printing of parts was
+  planned 2026-11-23, outcome not recorded here.
 - Parts purchased 2026-11-24 (see `hardware/electrical/README.md`).
-  Purchased is not tested: gripper motor bench test on 2026-11-28 did not
-  turn (power wiring), battery switch wiring check 2026-12-01 unconfirmed.
+  Purchased is not tested: the gripper motor bench test on 2026-11-28 did not
+  turn (power wiring), and the battery switch wiring check on 2026-12-01 was
+  not confirmed.
+- Pin map in the config is the team's 2026-11-28 draft, marked `verified: false`.
 
-## Next engineering information required
+## What to measure, in the order that unblocks the most
 
-1. BOM spreadsheet (`Chess_Robot_Arm_BOM-v2.xlsx`).
-2. Reference design archives (RobotArm zips) re-uploaded.
-3. Confirmed electrical design: final GPIO map, VREF settings, fuse rating,
-   power capacity.
-4. Camera model.
-5. Confirmed arm dimensions from the physical assembly (not CAD).
-6. Chassis dimensions/weight for the stability check and mobile base.
-7. Decision: ESP32 firmware framework (Arduino vs ESP-IDF vs MicroPython)
-   and the Python<->ESP32 protocol.
-8. The previous chess engine source, if it should be reused.
+1. **Steppers** (`steppers.axes[0..2]`): steps/rev, microstepping, gear ratio,
+   direction, home angle. Axis 0 is the base, 1 the shoulder, 2 the elbow.
+   Unlocks `home` and `joint`, so a single motor can be tested before anything
+   else is known.
+2. **Motion basics**: `speed_steps_per_s`, `safe_height_mm`. Unlocks every move.
+3. **Board pose**: a1 corner position in the robot frame, and the board
+   rotation. Unlocks `squares` and `goto`.
+4. **Arm geometry**: link lengths, shoulder height, joint limits. Unlocks the
+   joint angles of every square and `pick-place`.
+5. **Grip heights, discard point, supply points, gripper travel**. Unlocks the
+   full pick-and-place sequence.
 
-## Update 2026-12-04 - software stack built
+`python -m chessbot.integration.cli check-config config/robot_config.json` lists
+exactly what is still blank and which command each blank blocks.
 
-Done and tested in simulation: config, coordinate mapping, kinematics (assumed model), chess actions, planner, protocol, controller, gripper logic, orchestrator, CLI. See `TESTING_REPORT.md`.
-Draft only: ESP32 firmware (parser host-tested, rest untested).
-Empty on purpose: vision. Pending from the user: all dimensions, arm model confirmation, verified pins.
+## History
+
+- 2026-12-04 - repository initialized (skeleton, docs, hardware notes).
+- 2026-12-04 - software stack built end to end except vision; 55 tests pass
+  against the simulated device.
+- 2026-12-09 - motion lane finished as a usable product: 64-square table from
+  measured values only, CLI commands `squares` / `home` / `goto` / `xyz` /
+  `joint` / `pick-place`, single-joint moves that run before the arm is
+  measured, and `check-config` that names what each command is waiting for.
+  76 tests pass against the simulated device.
