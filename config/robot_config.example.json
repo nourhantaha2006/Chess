@@ -1,16 +1,17 @@
 {
-  "_README": "Copy to robot_config.json and fill in MEASURED values. null = not known yet. Nothing here is a measurement except square_size_mm.",
+  "_README": "Copy to robot_config.json and fill in MEASURED values. null = not measured yet. The only confirmed value here is the 33 mm square size. Code refuses to run on a null value and names it; nothing is guessed.",
+  "_commands": "check-config lists what is missing, squares prints the 64-square table, home/goto/xyz/joint/pick-place move the arm. See README.md.",
   "board": {
     "square_size_mm": 33.0,
     "pose": {
-      "_note": "Robot-frame position of the board's a1 corner and board rotation, to be measured.",
+      "_note": "Robot-frame position of the board's a1 CORNER (not its centre) and how the board is turned. Measure with a ruler from the arm base axis. Unlocks: squares, goto, pick-place.",
       "origin_x_mm": null,
       "origin_y_mm": null,
       "rotation_deg": null
     }
   },
   "arm": {
-    "_note": "Assumed model: yaw + shoulder + elbow. Confirm against the assembled arm (docs/KINEMATICS.md).",
+    "_note": "Assumed model: base yaw + shoulder + elbow, gripper at the end of link 2. Confirm against the assembled arm (docs/KINEMATICS.md). Unlocks: squares with angles, goto, pick-place.",
     "link1_mm": null,
     "link2_mm": null,
     "shoulder_height_mm": null,
@@ -18,6 +19,7 @@
     "joint_max_deg": null
   },
   "motion": {
+    "_note": "Heights are the gripper tip. safe_height_mm must clear the tallest piece on the board. Unlocks: every move command.",
     "safe_height_mm": null,
     "grip_height_mm": {},
     "discard_xy_mm": null,
@@ -26,6 +28,7 @@
     "max_segment_mm": 5.0
   },
   "steppers": {
+    "_note": "Three arm motors: axis 0 = base yaw, axis 1 = shoulder, axis 2 = elbow. steps_per_deg = steps_per_rev * microstepping * gear_ratio / 360, but confirm it by commanding a known angle and measuring how far the joint really turned. Unlocks: home, joint, every move.",
     "axes": [
       {"steps_per_rev": null, "microstepping": null, "gear_ratio": null, "direction": null, "home_angle_deg": null},
       {"steps_per_rev": null, "microstepping": null, "gear_ratio": null, "direction": null, "home_angle_deg": null},
@@ -33,6 +36,7 @@
     ]
   },
   "gripper": {
+    "_note": "Fourth motor (28BYJ-48 via ULN2003). travel_steps = signed steps from open to closed. Unlocks: pick-place.",
     "travel_steps": null,
     "steps_per_s": null,
     "initial_state": null
