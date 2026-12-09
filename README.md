@@ -4,40 +4,97 @@ Autonomous robotic chess-playing system. A camera observes a physical
 chessboard, computer vision detects the position, a chess engine chooses the
 next move, and a robotic arm with a gripper picks and places the pieces.
 
-**Current status: full software stack built and tested in simulation. Camera/vision is empty on purpose. Nothing is tested on hardware. All robot dimensions are unfilled.**
-See `docs/PROJECT_STATUS.md` and `docs/TESTING_REPORT.md`.
+**Current status: the arm software is complete and tested against a simulated
+device. Nothing is verified on hardware, and every physical value is still
+blank in the config until it is measured.** See `docs/PROJECT_STATUS.md` and
+`docs/TESTING_REPORT.md`.
 
-## Intended workflow
+## What you fill in, and what is already wired
 
-1. Camera observes the physical chessboard.
-2. Computer vision detects the board and pieces.
-3. Board state is converted to a chess-engine representation.
-4. The chess engine determines the next move.
-5. The move is converted to robot coordinates.
-6. The robotic arm picks and places the piece (gripper).
-7. The system verifies the physical move completed correctly.
+You measure. The code computes.
+
+| You measure (config) | The code does with it |
+|---|---|
+| `board.square_size_mm` (33 mm, confirmed) | the whole board grid |
+| `board.pose.*` (a1 corner + rotation) | all 64 square centres in the robot frame |
+| `arm.*` (links, shoulder height, limits) | joint angles for any point, by inverse kinematics |
+| `steppers.axes[*]` (steps/rev, microstepping, gear, direction, home angle) | angle -> motor steps, for every command |
+| `motion.safe_height_mm`, `motion.speed_steps_per_s` | travel height and step rate |
+| `motion.grip_height_mm`, discard point, supply points | the pick-and-place sequence |
+| `gripper.*` | open/close steps |
+
+You never measure 64 squares and you never write a step table. A square's
+centre is `a1 + (file * size, rank * size)` and its angles come from the same
+inverse-kinematics call, so one square size and one board pose produce all 64
+rows. There is no fixed step count per square: adjacent squares are 33 mm apart
+but the joint change differs for every pair, so each target is solved on its
+own and then converted with your measured steps per degree.
+
+## Commands
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+# what is still blank, and which command each missing value blocks
+python -m chessbot.integration.cli check-config config/robot_config.json
+
+# the 64-square table: centres in mm, and joint angles when a height is known
+python -m chessbot.integration.cli squares config/robot_config.json
+python -m chessbot.integration.cli squares config/robot_config.json --height 120
+
+# the arm
+python -m chessbot.integration.cli home  config/robot_config.json
+python -m chessbot.integration.cli joint config/robot_config.json 0 45      # joint 0 to 45 deg
+python -m chessbot.integration.cli goto  config/robot_config.json e4        # above e4
+python -m chessbot.integration.cli xyz   config/robot_config.json 300 0 100 # a point in mm
+python -m chessbot.integration.cli pick-place config/robot_config.json e2 e4 --piece P
+
+# the whole stack, random moves, simulated device only
+python -m chessbot.integration.cli simulate config/robot_config.json --plies 10
+```
+
+On Windows PowerShell, set the import path once per terminal before those
+commands:
+
+```powershell
+$env:PYTHONPATH="src;tests"
+```
+
+Every move command **homes first**: joint angles and steps are counted from the
+limit switches, so a move only means something after homing. Every command
+refuses to run on a blank value and prints exactly which value it needs;
+nothing is guessed and no motor moves.
+
+**Device.** The default device is the simulator, so nothing physical moves. For
+the real arm pass `--device tcp` and fill `network.host` / `network.port` with
+the ESP32's IP and port.
+
+**Units and frames.** Millimetres and degrees. Board frame: origin at the a1
+corner, +x along files a->h, +y along ranks 1->8. Robot frame: origin on the
+base yaw axis at board-surface height, +z up. See `docs/KINEMATICS.md`.
 
 ## Repository layout
 
 ```
 ChessBot/
-├── src/chessbot/          # Python package (structure only)
-│   ├── core/              # Shared types, config, constants
-│   ├── vision/            # Camera input, board/piece detection
+├── src/chessbot/          # Python package
+│   ├── core/              # Config (every unmeasured value is null) and errors
+│   ├── vision/            # Camera input, board/piece detection (empty on purpose)
 │   ├── chess_engine/      # Board state + next-move selection
-│   ├── robot_model/       # Arm geometry and link parameters
-│   ├── coordinate_mapping/# Board squares <-> robot coordinates
-│   ├── kinematics/        # FK / IK (not implemented)
-│   ├── motion_planning/   # Pick-and-place planning
-│   ├── robot_control/     # Motion commands to the ESP32
-│   ├── gripper/           # Gripper control logic
-│   ├── communication/     # Python <-> ESP32 link (Wi-Fi planned)
-│   ├── integration/       # End-to-end orchestration
+│   ├── robot_model/       # Confirmed arm geometry (reserved)
+│   ├── coordinate_mapping/# Squares <-> board frame <-> robot frame, 64-square table
+│   ├── kinematics/        # FK / IK for the yaw + shoulder + elbow model
+│   ├── motion_planning/   # Pick-and-place waypoints
+│   ├── robot_control/     # Joint angles -> steps -> device, homing, single-joint moves
+│   ├── gripper/           # Gripper open/close
+│   ├── communication/     # Line protocol, TCP transport, simulated device
+│   ├── integration/       # Commands (CLI) and the end-to-end orchestrator
 │   └── mobile_base/       # Optional future mobile base module
-├── firmware/esp32/        # ESP32 firmware (not started)
-├── hardware/              # Mechanical / electrical / power references
+├── firmware/esp32/        # ESP32 firmware (draft; never compiled on hardware)
+├── hardware/              # Mechanical / electrical / power notes
 ├── calibration/           # Camera, chessboard and robot calibration data
-├── reference_files/       # Original project references (see inventory)
 ├── tests/                 # Unit and integration tests
 ├── docs/                  # Project documentation
 ├── pyproject.toml
@@ -45,15 +102,17 @@ ChessBot/
 └── .gitignore
 ```
 
-## Setup and use
+## Tests
 
 ```bash
-pip install -r requirements.txt
-PYTHONPATH=src python3 -m chessbot.integration.cli check-config config/robot_config.example.json   # lists what is still missing
-PYTHONPATH=src python3 -m chessbot.integration.cli simulate <complete_config.json> --plies 10        # simulated device only
 PYTHONPATH=src:tests python3 -m unittest discover -s tests -t . -v
 ```
 
-1. Copy `config/robot_config.example.json`, fill in measured values (null = unknown). Code refuses to run until required values are set.
-2. Firmware: `firmware/esp32/chessbot_firmware` (untested on hardware; pins unverified).
-3. Protocol: `docs/PROTOCOL.md`.
+The suite runs against the simulated device and made-up simulation geometry in
+`tests/helpers.py`. Passing it says the software is consistent; it says nothing
+about the real arm, motors or gripper.
+
+## Firmware
+
+`firmware/esp32/chessbot_firmware` is a draft that has never been compiled on a
+real ESP32. Protocol: `docs/PROTOCOL.md`.
