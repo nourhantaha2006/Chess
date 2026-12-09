@@ -43,5 +43,9 @@ class NotHomed(ChessBotError):
     """A motion was requested before the arm was homed."""
 
 
+class TableInvalid(ChessBotError):
+    """The measured square table is missing an entry or belongs to another setup."""
+
+
 class VerificationFailed(ChessBotError):
     """The observed board does not match the expected board after a move."""
