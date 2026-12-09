@@ -41,6 +41,11 @@
     "steps_per_s": null,
     "initial_state": null
   },
+  "table": {
+    "_note": "How a square's joint steps are obtained. mode 'measured' reads the square table file (positions recorded on the arm, no inverse kinematics); 'ik' solves each square from the board pose and the arm; 'auto' uses the table when the file exists. path is relative to this file. Record entries with: record CONFIG SQUARE --height MM. See docs/MEASURED_TABLE.md.",
+    "mode": "auto",
+    "path": null
+  },
   "network": {"host": null, "port": null, "timeout_s": 10.0},
   "pins": {
     "_note": "UNVERIFIED draft from the team's ChatGPT project (2026-11-28). Not checked against the wiring.",
