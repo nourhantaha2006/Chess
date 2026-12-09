@@ -119,6 +119,23 @@ class RobotController:
         self._move_joints(tuple(q))  # type: ignore[arg-type]
         return tuple(q)  # type: ignore[return-value]
 
+    def move_steps(self, steps: Sequence[int]) -> None:
+        """Send absolute joint steps straight to the device.
+
+        Used by the measured-table mode: the numbers came from the arm itself,
+        so no kinematics is involved. The tool position is recomputed only when
+        the arm geometry is known.
+        """
+        sps = self.cfg.motion.speed_steps_per_s
+        if sps is None:
+            raise ConfigIncomplete(["motion.speed_steps_per_s"])
+        if len(steps) != 3:
+            raise ValueError("move_steps needs three step values")
+        check_ok(self._t.request(fmt_move(*[int(s) for s in steps], sps)))
+        self.position = None if self.cfg.missing("arm") else forward_cfg(
+            self.steps_to_angles(steps), self.cfg
+        )
+
     def move_to(self, xyz: XYZ) -> None:
         """Straight Cartesian line from the current tool point to ``xyz``.
 
