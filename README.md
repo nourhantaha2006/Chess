@@ -23,12 +23,20 @@ You measure. The code computes.
 | `motion.grip_height_mm`, discard point, supply points | the pick-and-place sequence |
 | `gripper.*` | open/close steps |
 
-You never measure 64 squares and you never write a step table. A square's
-centre is `a1 + (file * size, rank * size)` and its angles come from the same
-inverse-kinematics call, so one square size and one board pose produce all 64
-rows. There is no fixed step count per square: adjacent squares are 33 mm apart
-but the joint change differs for every pair, so each target is solved on its
-own and then converted with your measured steps per degree.
+There are two ways to get a square's joint steps, chosen by `table.mode` in the
+config:
+
+- **`measured`** - you move the arm over a square and save the position; `goto`
+  replays it. No kinematics, no board pose, no link lengths: only the stepper
+  values and `square_table.json`. 16 measurements (one rank + one file) cover all
+  64 squares; see `docs/MEASURED_TABLE.md`. This is the mode for the sub-team
+  that does not use IK.
+- **`ik`** - every square is solved from the board pose and the arm geometry.
+  A square's centre is `a1 + (file * size, rank * size)` and its angles come from
+  one inverse-kinematics call, so one square size and one board pose produce all
+  64 rows. There is no fixed step count per square: adjacent squares are 33 mm
+  apart but the joint change differs for every pair.
+- **`auto`** (default) - measured when the table file exists, otherwise IK.
 
 ## Commands
 
@@ -43,6 +51,10 @@ python -m chessbot.integration.cli check-config config/robot_config.json
 # the 64-square table: centres in mm, and joint angles when a height is known
 python -m chessbot.integration.cli squares config/robot_config.json
 python -m chessbot.integration.cli squares config/robot_config.json --height 120
+
+# the measured table (no IK): record a square, list, clear
+python -m chessbot.integration.cli record config/robot_config.json e4 --height 120
+python -m chessbot.integration.cli table  config/robot_config.json
 
 # the arm
 python -m chessbot.integration.cli home  config/robot_config.json
@@ -84,7 +96,7 @@ ChessBot/
 │   ├── vision/            # Camera input, board/piece detection (empty on purpose)
 │   ├── chess_engine/      # Board state + next-move selection
 │   ├── robot_model/       # Confirmed arm geometry (reserved)
-│   ├── coordinate_mapping/# Squares <-> board frame <-> robot frame, 64-square table
+│   ├── coordinate_mapping/# Squares <-> robot frame, 64-square IK table, measured table
 │   ├── kinematics/        # FK / IK for the yaw + shoulder + elbow model
 │   ├── motion_planning/   # Pick-and-place waypoints
 │   ├── robot_control/     # Joint angles -> steps -> device, homing, single-joint moves
