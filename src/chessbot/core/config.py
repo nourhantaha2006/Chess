@@ -155,6 +155,15 @@ class RobotConfig:
             out = [m for m in out if m != "motion.grip_height_mm"]
         return sorted(set(out))
 
+    def missing_values(self, *names: str) -> List[str]:
+        """Missing among these exact dotted names, e.g. 'motion.safe_height_mm'.
+
+        Use when a command needs one value out of a section rather than the
+        whole section (a joint move needs the step rate, not the grip heights).
+        """
+        missing = set(self.missing())
+        return [n for n in names if n in missing]
+
     def require(self, *sections: str) -> None:
         missing = self.missing(*sections)
         if missing:
