@@ -21,3 +21,18 @@ Every value must carry a source. Estimates are labeled as estimates.
 | Theoretical two-link extent ~56 cm | Theoretical only; not guaranteed gripper reach |
 | Chassis dimensions and weight | TBD - needed for tip-over/stability |
 | CAD vs physical assembly match | Not verified |
+
+## Reference files that were never provided
+
+Listed so the gap is not forgotten. None of these are in the repository.
+
+- `Printable models.rar` (team WhatsApp, 2026-11-22) - arm print set, original design.
+- `280mm parts.rar` (team WhatsApp, 2026-11-22) - modified links, 280 mm between joint axes.
+- `RobotArm - 1718984 - part 1 of 3.zip`
+- `RobotArm - 1718984 - part 2 of 3.zip`
+- `RobotArm - 1718984 - part 3 of 3.zip`
+- `RobotArm - Longer Arm - 3d designs.zip`
+- `Chess_Robot_Arm_BOM-v2.xlsx` (bill of materials) - never supplied.
+
+The two `.rar` sets exist in the team's WhatsApp history; the rest were expected
+by the initialization brief and never arrived.
