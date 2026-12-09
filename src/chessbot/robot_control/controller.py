@@ -2,6 +2,11 @@
 
 Needs config for geometry, steppers, motion and gripper. Tested against the
 simulated device only; motor, driver and mechanical behaviour are unverified.
+
+Three steppers drive the arm (base yaw, shoulder, elbow); the gripper is a
+separate motor on its own driver. ``angles_to_steps`` is the only place where
+a joint angle becomes motor steps, so a measured ``steps_per_deg`` is applied
+the same way for every command.
 """
 
 from __future__ import annotations
@@ -11,7 +16,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from ..communication.protocol import Transport, check_ok, fmt_move, parse_pos
 from ..core.config import RobotConfig
-from ..core.errors import NotHomed
+from ..core.errors import ConfigIncomplete, NotHomed
 from ..gripper import Gripper
 from ..kinematics import forward_cfg, inverse_cfg
 from ..motion_planning import Step
@@ -19,15 +24,42 @@ from ..motion_planning import Step
 Joints = Tuple[float, float, float]
 XYZ = Tuple[float, float, float]
 
+# Config sections each kind of motion needs. The step rate
+# (motion.speed_steps_per_s) is checked where a move is built, so a command
+# does not have to fill heights and grip points it never uses.
+ARM_SECTIONS = ("board", "arm", "steppers")
+JOINT_SECTIONS = ("steppers",)
+FULL_SECTIONS = ("board", "arm", "steppers", "gripper")
+
 
 class RobotController:
-    def __init__(self, transport: Transport, cfg: RobotConfig, elbow: str = "up"):
-        cfg.require("board", "arm", "motion", "steppers", "gripper")
+    def __init__(
+        self,
+        transport: Transport,
+        cfg: RobotConfig,
+        elbow: str = "up",
+        required: Sequence[str] = FULL_SECTIONS,
+    ):
+        """``required`` narrows the config sections this controller needs.
+
+        A single-joint move only needs the stepper and motion values, so it can
+        run before the board pose and link lengths are measured.
+        """
+        self._required = tuple(required)
+        cfg.require(*self._required)
         self._t = transport
         self.cfg = cfg
         self.elbow = elbow
-        self.gripper = Gripper(transport, cfg)
+        self._gripper: Optional[Gripper] = None
+        if "gripper" in self._required:
+            self._gripper = Gripper(transport, cfg)
         self.position: Optional[XYZ] = None  # tool point, known only after home()
+
+    @property
+    def gripper(self) -> Gripper:
+        if self._gripper is None:
+            self._gripper = Gripper(self._t, self.cfg)
+        return self._gripper
 
     # ---- angle <-> step conversion ------------------------------------
     def _steps_per_deg(self, i: int) -> float:
@@ -50,16 +82,42 @@ class RobotController:
 
     # ---- device commands ----------------------------------------------
     def home(self) -> None:
+        """Drive every joint to its limit switch; steps become 0 = home."""
         check_ok(self._t.request("HOME"))
+        if self.cfg.missing("arm"):
+            # Homing worked, but the tool point cannot be computed without the
+            # link lengths, so no Cartesian move may follow yet.
+            self.position = None
+            return
         home_q = [ax.home_angle_deg for ax in self.cfg.steppers.axes]
         self.position = forward_cfg(home_q, self.cfg)
 
     def read_steps(self) -> Tuple[int, int, int]:
         return parse_pos(check_ok(self._t.request("POS")))
 
+    def read_angles(self) -> Joints:
+        return self.steps_to_angles(self.read_steps())
+
     def _move_joints(self, q_deg: Joints) -> None:
+        sps = self.cfg.motion.speed_steps_per_s
+        if sps is None:
+            raise ConfigIncomplete(["motion.speed_steps_per_s"])
         s = self.angles_to_steps(q_deg)
-        check_ok(self._t.request(fmt_move(*s, self.cfg.motion.speed_steps_per_s)))
+        check_ok(self._t.request(fmt_move(*s, sps)))
+
+    def set_joint(self, index: int, angle_deg: float) -> Joints:
+        """Move ONE joint to an absolute model angle, holding the other two.
+
+        The other joints keep the steps they report, so this works before the
+        board pose and link lengths are measured. Home first: angles are
+        counted from the limit switch.
+        """
+        if not 0 <= index <= 2:
+            raise ValueError("joint index must be 0, 1 or 2")
+        q = list(self.read_angles())
+        q[index] = float(angle_deg)
+        self._move_joints(tuple(q))  # type: ignore[arg-type]
+        return tuple(q)  # type: ignore[return-value]
 
     def move_to(self, xyz: XYZ) -> None:
         """Straight Cartesian line from the current tool point to ``xyz``.
@@ -68,7 +126,10 @@ class RobotController:
         unreachable nothing is sent.
         """
         if self.position is None:
-            raise NotHomed("call home() before moving")
+            raise NotHomed(
+                "the tool position is unknown: home() first and measure the arm "
+                "geometry before a Cartesian move"
+            )
         p0 = self.position
         dist = math.dist(p0, xyz)
         n = max(1, math.ceil(dist / self.cfg.motion.max_segment_mm))
