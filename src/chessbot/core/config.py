@@ -93,6 +93,21 @@ class GripperConfig:
 
 
 @dataclass
+class TableConfig:
+    """How a square's joint steps are obtained.
+
+    mode "ik"       solve every square with inverse kinematics (needs the board
+                    pose and the arm geometry)
+    mode "measured" read the measured square table (needs the stepper values
+                    and the table file only)
+    mode "auto"     measured when the table file exists, ik when it does not
+    """
+
+    mode: Optional[str] = "auto"
+    path: Optional[str] = None  # relative to the config file
+
+
+@dataclass
 class NetworkConfig:
     host: Optional[str] = None
     port: Optional[int] = None
@@ -122,6 +137,7 @@ class RobotConfig:
     motion: MotionConfig = field(default_factory=MotionConfig)
     steppers: SteppersConfig = field(default_factory=SteppersConfig)
     gripper: GripperConfig = field(default_factory=GripperConfig)
+    table: TableConfig = field(default_factory=TableConfig)
     network: NetworkConfig = field(default_factory=NetworkConfig)
     pins: PinsConfig = field(default_factory=PinsConfig)
 
@@ -212,6 +228,9 @@ class RobotConfig:
                     bad.append(f"steppers.axes[{i}].steps_per_rev must be > 0")
                 if ax.gear_ratio is not None and ax.gear_ratio <= 0:
                     bad.append(f"steppers.axes[{i}].gear_ratio must be > 0")
+        if "table" in names:
+            if self.table.mode is not None and self.table.mode not in ("ik", "measured", "auto"):
+                bad.append("table.mode must be 'ik', 'measured' or 'auto'")
         if "gripper" in names:
             g = self.gripper
             if g.initial_state is not None and g.initial_state not in ("open", "closed"):
