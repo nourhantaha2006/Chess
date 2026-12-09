@@ -1,5 +1,28 @@
 # Testing report
 
+## 2026-12-09 (later) - measured square table
+
+Run: `PYTHONPATH=src:tests python3 -m unittest discover -s tests -t .`
+Result: **97 tests pass** (21 new for the table mode).
+
+Tested in software:
+- `record` writes the device's current steps and the height into the file, with a
+  fingerprint of home angle, direction and steps-per-degree per axis.
+- `goto` in measured mode homes, then sends exactly the recorded steps - with a
+  config that has **no board pose and no arm geometry**, which is the point.
+- 16 measurements (rank 1 + file a) produce all 64 squares; a missing square is
+  interpolated from them and the command says so.
+- The four corners are accepted and interpolated bilinearly.
+- A square that is neither measured nor covered stops the command, names itself,
+  and sends nothing (not even HOME).
+- Changing a home angle or a gear ratio makes every command refuse the table and
+  name the axis and both numbers.
+- `pick-place` in measured mode: MOVE, gripper close, MOVE, gripper open, and it
+  warns that there is no waypoint above the board.
+- `table` lists and clears; `table.path` resolves relative to the config file;
+  `mode: ik` ignores the table; `mode: auto` falls back to IK when the file is
+  absent and uses it when present; `record` refuses in `ik` mode.
+
 ## 2026-12-09 - motion commands and the 64-square table
 
 Run: `PYTHONPATH=src:tests python3 -m unittest discover -s tests -t . -v`
