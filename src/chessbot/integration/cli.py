@@ -7,6 +7,8 @@
     python -m chessbot.integration.cli xyz          CONFIG X Y Z
     python -m chessbot.integration.cli joint        CONFIG INDEX DEG
     python -m chessbot.integration.cli pick-place   CONFIG FROM TO [--piece P]
+    python -m chessbot.integration.cli record       CONFIG SQUARE [--height MM]
+    python -m chessbot.integration.cli table        CONFIG [--clear SQUARE | --clear-all]
     python -m chessbot.integration.cli simulate     CONFIG [--plies N] [--seed S]
 
 Every command that moves the arm prints the device it talks to. The default is
@@ -24,13 +26,15 @@ limit switches, so a move is only meaningful after homing.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 import chess
 
 from ..chess_engine import PieceAction, RandomEngine
 from ..communication import LoopbackTransport, TcpTransport
+from ..coordinate_mapping.measured_table import MeasuredTable
 from ..coordinate_mapping import (
     max_adjacent_change_deg,
     square_center_robot_mm,
@@ -44,6 +48,7 @@ from ..core.errors import (
     ConfigInvalid,
     DeviceError,
     PlanError,
+    TableInvalid,
     Unreachable,
 )
 from ..motion_planning import plan_actions
@@ -88,6 +93,9 @@ def main(argv: Optional[Sequence[str]] = None, transport=None) -> int:
         print(f"target not reachable: {exc}")
         print("Nothing was moved.")
         return 2
+    except TableInvalid as exc:
+        print(f"measured table: {exc}")
+        return 1
     except PlanError as exc:
         print(f"bad target: {exc}")
         return 2
@@ -171,10 +179,74 @@ def _step_note(cfg: RobotConfig) -> str:
     )
 
 
+# ---- measured square table --------------------------------------------
+def _table_path(cfg: RobotConfig, config_path: str) -> Optional[str]:
+    if not cfg.table.path:
+        return None
+    if os.path.isabs(cfg.table.path):
+        return cfg.table.path
+    return os.path.join(os.path.dirname(os.path.abspath(config_path)), cfg.table.path)
+
+
+def _load_table(cfg: RobotConfig, config_path: str) -> Optional[MeasuredTable]:
+    """The table to use, or None when this config asks for inverse kinematics."""
+    mode = cfg.table.mode or "auto"
+    path = _table_path(cfg, config_path)
+    if mode == "ik":
+        return None
+    if mode == "measured":
+        if not path:
+            raise ConfigIncomplete(["table.path"])
+        return MeasuredTable.load(path)
+    if path and os.path.exists(path):  # auto
+        return MeasuredTable.load(path)
+    return None
+
+
+def _table_for_write(cfg: RobotConfig, config_path: str) -> Tuple[MeasuredTable, str]:
+    mode = cfg.table.mode or "auto"
+    path = _table_path(cfg, config_path)
+    if mode == "ik":
+        raise TableInvalid(
+            "table.mode is 'ik', so there is no measured table to write. Set table.mode "
+            "to 'measured' or 'auto' and table.path to a file name."
+        )
+    if not path:
+        raise TableInvalid(
+            'table.path is empty. Set it to a file name next to the config, '
+            'for example "square_table.json".'
+        )
+    table = MeasuredTable.load(path) if os.path.exists(path) else MeasuredTable()
+    return table, path
+
+
 # ---- commands that talk to a device -----------------------------------
 def _motion(args, cfg: RobotConfig, transport) -> int:
     if args.cmd == "simulate":
         return _simulate(cfg, args, transport)
+
+    if args.cmd == "table":
+        return _table_command(cfg, args)
+
+    if args.cmd == "record":
+        table, path = _table_for_write(cfg, args.config)
+        ctl = _controller(cfg, args, transport, ("steppers",))
+        steps = ctl.read_steps()
+        height = args.height if args.height is not None else cfg.motion.safe_height_mm
+        if height is None:
+            raise ConfigIncomplete(["--height (or motion.safe_height_mm)"])
+        if tuple(steps) == (0, 0, 0):
+            print(
+                "Warning: the device reports 0 0 0 steps. If the arm has not been homed "
+                "yet, this entry means nothing."
+            )
+        entry = table.record(args.square, steps, height, cfg)
+        table.save(path)
+        print(
+            f"Recorded {entry.square}: steps {entry.steps[0]} {entry.steps[1]} {entry.steps[2]} "
+            f"at {entry.height_mm:.1f} mm. Table has {len(table.entries)} of 64 squares -> {path}"
+        )
+        return 0
 
     if args.cmd == "home":
         ctl = _controller(cfg, args, transport, JOINT_SECTIONS)
@@ -194,6 +266,23 @@ def _motion(args, cfg: RobotConfig, transport) -> int:
         return 0
 
     if args.cmd in ("goto", "xyz"):
+        table = _load_table(cfg, args.config) if args.cmd == "goto" else None
+        if table is not None:
+            table.check(cfg)
+            steps, how = table.resolve(args.square)
+            height = table.height_for(args.square)
+            ctl = _controller(cfg, args, transport, ("steppers",), SPEED)
+            print(
+                f"Table: {args.square} {how} -> steps {steps[0]} {steps[1]} {steps[2]}"
+                + (f", recorded at {height:.1f} mm" if height is not None else "")
+            )
+            if args.height is not None:
+                print("Note: --height is ignored here; the height stored with the square is used.")
+            print("Homing first.")
+            ctl.home()
+            ctl.move_steps(steps)
+            print(f"Arm is at {args.square}.")
+            return 0
         ctl = _controller(cfg, args, transport, ARM_SECTIONS, SPEED)
         if args.cmd == "goto":
             x, y = square_center_robot_mm(args.square, cfg)
@@ -215,6 +304,25 @@ def _motion(args, cfg: RobotConfig, transport) -> int:
         return 0
 
     if args.cmd == "pick-place":
+        table = _load_table(cfg, args.config)
+        if table is not None:
+            table.check(cfg)
+            from_steps, how_a = table.resolve(args.from_sq)
+            to_steps, how_b = table.resolve(args.to_sq)
+            ctl = _controller(cfg, args, transport, ("steppers", "gripper"), SPEED)
+            print(f"Table: {args.from_sq} ({how_a}), {args.to_sq} ({how_b}).")
+            print(
+                "Measured mode has no waypoint above the board: the arm travels at the "
+                "recorded height, so a piece can drag. IK mode lifts to motion.safe_height_mm."
+            )
+            print("Homing first.")
+            ctl.home()
+            ctl.move_steps(from_steps)
+            ctl.gripper.set("close")
+            ctl.move_steps(to_steps)
+            ctl.gripper.set("open")
+            print(f"Done. Gripper is {ctl.gripper.state}.")
+            return 0
         ctl = _controller(cfg, args, transport, FULL_SECTIONS, SPEED)
         action = PieceAction("move", args.piece.upper(), args.from_sq, args.to_sq)
         steps = plan_actions([action], cfg)
@@ -228,6 +336,35 @@ def _motion(args, cfg: RobotConfig, transport) -> int:
         return 0
 
     raise ChessBotError(f"unknown command {args.cmd!r}")
+
+
+def _table_command(cfg: RobotConfig, args) -> int:
+    path = _table_path(cfg, args.config)
+    if not path:
+        raise ConfigIncomplete(["table.path"])
+    if args.clear_all or args.clear:
+        table = MeasuredTable.load(path)
+        n = table.clear(args.clear)
+        table.save(path)
+        print(f"Cleared {n} entr{'y' if n == 1 else 'ies'} -> {path}")
+        return 0
+    table = MeasuredTable.load(path) if os.path.exists(path) else MeasuredTable()
+    s = table.summary()
+    print(f"Table: {path}  (mode {cfg.table.mode or 'auto'})")
+    print(
+        f"{s['measured']} measured square(s); complete rank {s['complete_rank'] or '-'}, "
+        f"complete file {s['complete_file'] or '-'}, corners {'yes' if s['corners'] else 'no'}"
+    )
+    if table.entries:
+        print()
+        print(f"{'sq':3} {'yaw':>8} {'shoulder':>9} {'elbow':>8} {'height':>7}  measured_at")
+        for sq in sorted(table.entries):
+            e = table.entries[sq]
+            print(
+                f"{sq:3} {e.steps[0]:8d} {e.steps[1]:9d} {e.steps[2]:8d} "
+                f"{e.height_mm:7.1f}  {e.measured_at or ''}"
+            )
+    return 0
 
 
 def _controller(cfg: RobotConfig, args, transport, sections, values=()) -> RobotController:
@@ -313,6 +450,16 @@ def _parser() -> argparse.ArgumentParser:
     pp.add_argument("from_sq")
     pp.add_argument("to_sq")
     pp.add_argument("--piece", default="P", help="P N B R Q K (case does not matter)")
+
+    r = device(sub.add_parser("record", help="save the current joint steps for one square"))
+    r.add_argument("config")
+    r.add_argument("square")
+    r.add_argument("--height", type=float, default=None, help="height the measurement is taken at (default: motion.safe_height_mm)")
+
+    t = sub.add_parser("table", help="list the measured table, or clear it")
+    t.add_argument("config")
+    t.add_argument("--clear", metavar="SQUARE", default=None, help="remove one square")
+    t.add_argument("--clear-all", action="store_true", help="remove every square")
 
     sim = sub.add_parser("simulate", help="play random moves against the simulated device")
     sim.add_argument("config")
